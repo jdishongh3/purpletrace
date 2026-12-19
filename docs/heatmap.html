@@ -1,0 +1,485 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>PurpleTrace Interactive MITRE ATT&amp;CK × ATLAS Coverage &amp; Rule Lab</title>
+<meta name="description" content="Interactive zero-CDN Purple-Team detection engineering lab: toggle MITRE ATLAS and MITRE ATT&CK correlation rules, close blind spots, and simulate SIEM telemetry perturbations in real time.">
+<style>
+  :root {
+    --bg: #070b13;
+    --panel: #0e1624;
+    --panel2: #131e31;
+    --border: #20314c;
+    --text: #e6eefb;
+    --muted: #93a7c6;
+    --purple: #a855f7;
+    --cyan: #22d3ee;
+    --green: #10b981;
+    --red: #f43f5e;
+    --amber: #f59e0b;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    background: var(--bg);
+    color: var(--text);
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, sans-serif;
+    line-height: 1.5;
+  }
+  .wrap { max-width: 1260px; margin: 0 auto; padding: 26px 18px 64px; }
+  header {
+    display: flex; flex-wrap: wrap; justify-content: space-between; align-items: flex-end;
+    gap: 14px; border-bottom: 1px solid var(--border); padding-bottom: 18px; margin-bottom: 22px;
+  }
+  .eyebrow {
+    display: inline-block; padding: 4px 10px; border-radius: 999px; font-size: 11px; font-weight: 700;
+    letter-spacing: 0.05em; background: rgba(168,85,247,0.16); color: #d8b4fe;
+    border: 1px solid rgba(168,85,247,0.38); margin-bottom: 6px;
+  }
+  h1 { margin: 0; font-size: 26px; letter-spacing: -0.02em; }
+  .sub { color: var(--muted); font-size: 13.5px; margin-top: 4px; max-width: 780px; }
+  .nav { display: flex; gap: 8px; flex-wrap: wrap; }
+  .nav a {
+    text-decoration: none; color: var(--text); font-size: 13px; font-weight: 600;
+    padding: 8px 13px; border-radius: 8px; border: 1px solid var(--border); background: var(--panel);
+  }
+  .nav a.primary { background: linear-gradient(135deg, #9333ea, #0891b2); border-color: transparent; }
+
+  .toolbar {
+    display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-bottom: 18px;
+    background: var(--panel); border: 1px solid var(--border); border-radius: 12px; padding: 12px 14px;
+  }
+  .toolbar-label { font-size: 12px; font-weight: 700; color: var(--muted); text-transform: uppercase; letter-spacing: 0.05em; margin-right: 4px; }
+  button.btn {
+    cursor: pointer; font-size: 12.5px; font-weight: 600; padding: 7px 12px; border-radius: 8px;
+    border: 1px solid var(--border); background: var(--panel2); color: var(--text); transition: all .15s;
+  }
+  button.btn:hover { border-color: var(--cyan); color: #fff; }
+  button.btn.active { background: rgba(168,85,247,0.22); border-color: var(--purple); color: #f3e8ff; }
+  button.btn.close-gaps { background: rgba(16,185,129,0.18); border-color: var(--green); color: #6ee7b7; }
+  button.btn.warn-btn { background: rgba(245,158,11,0.16); border-color: var(--amber); color: #fde68a; }
+
+  .kpi-row {
+    display: grid; grid-template-columns: repeat(auto-fit, minmax(175px, 1fr));
+    gap: 12px; margin-bottom: 20px;
+  }
+  .kpi {
+    background: var(--panel); border: 1px solid var(--border); border-radius: 12px; padding: 14px 16px;
+  }
+  .kpi .k { font-size: 11px; text-transform: uppercase; letter-spacing: 0.05em; color: var(--muted); }
+  .kpi .v { font-size: 25px; font-weight: 800; margin-top: 2px; }
+  .kpi .m { font-size: 11.5px; color: var(--muted); margin-top: 2px; }
+
+  .layout { display: grid; grid-template-columns: 370px 1fr; gap: 18px; align-items: start; }
+  @media (max-width: 980px) { .layout { grid-template-columns: 1fr; } }
+
+  .card {
+    background: var(--panel); border: 1px solid var(--border); border-radius: 14px; padding: 18px;
+  }
+  .card h2 { margin: 0 0 4px; font-size: 16px; }
+  .card .hint { margin: 0 0 14px; font-size: 12.5px; color: var(--muted); }
+
+  .rule-list { display: flex; flex-direction: column; gap: 8px; max-height: 760px; overflow-y: auto; padding-right: 4px; }
+  .rule-item {
+    display: flex; align-items: flex-start; gap: 10px; padding: 10px 11px; border-radius: 10px;
+    border: 1px solid var(--border); background: var(--panel2); cursor: pointer; transition: border-color .15s;
+  }
+  .rule-item:hover { border-color: #38537d; }
+  .rule-item.draft { border-style: dashed; border-color: rgba(16,185,129,0.5); }
+  .rule-item input[type="checkbox"] { margin-top: 3px; width: 16px; height: 16px; accent-color: var(--purple); cursor: pointer; }
+  .rule-meta { flex: 1; min-width: 0; }
+  .rule-top { display: flex; justify-content: space-between; align-items: center; gap: 6px; }
+  .rule-id { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; font-weight: 700; }
+  .rule-name { font-size: 12px; color: var(--muted); margin-top: 2px; }
+  .tag {
+    display: inline-block; padding: 1px 7px; border-radius: 999px; font-size: 10px; font-weight: 700;
+  }
+  .tag-atlas { background: rgba(168,85,247,0.2); color: #d8b4fe; }
+  .tag-attack { background: rgba(34,211,238,0.18); color: #67e8f9; }
+  .tag-draft { background: rgba(16,185,129,0.2); color: #6ee7b7; }
+
+  .matrix-cols { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+  @media (max-width: 720px) { .matrix-cols { grid-template-columns: 1fr; } }
+
+  .fw-head {
+    display: flex; justify-content: space-between; align-items: center;
+    padding: 10px 13px; border-radius: 9px; font-size: 13.5px; font-weight: 700; margin-bottom: 10px;
+  }
+  .fw-head.atlas { background: linear-gradient(90deg, #6b21a8, #9333ea); color: #fff; }
+  .fw-head.attack { background: linear-gradient(90deg, #155e75, #0891b2); color: #fff; }
+
+  .tech-cell {
+    border-radius: 10px; padding: 10px 12px; margin-bottom: 9px; border: 1px solid;
+    transition: all .18s ease;
+  }
+  .tech-cell.detected { background: rgba(16,185,129,0.11); border-color: rgba(16,185,129,0.55); }
+  .tech-cell.blind { background: rgba(244,63,94,0.12); border-color: rgba(244,63,94,0.58); }
+  .tech-cell.brittle-miss { background: rgba(245,158,11,0.14); border-color: rgba(245,158,11,0.65); }
+
+  .cell-top { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+  .tech-id { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; font-weight: 800; color: #fff; }
+  .status-pill { padding: 2px 8px; border-radius: 999px; font-size: 10.5px; font-weight: 800; }
+  .st-ok { background: #065f46; color: #6ee7b7; }
+  .st-gap { background: #881337; color: #fda4af; }
+  .st-warn { background: #78350f; color: #fde68a; }
+  .tech-title { font-size: 13px; font-weight: 600; margin-top: 3px; }
+  .tech-sub { font-size: 11.5px; color: var(--muted); margin-top: 2px; }
+
+  .chains-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 12px; margin-top: 16px; }
+  .chain-card {
+    background: var(--panel2); border: 1px solid var(--border); border-radius: 10px; padding: 12px 14px;
+  }
+  .chain-bar { height: 7px; border-radius: 999px; background: #1e293b; overflow: hidden; margin: 8px 0 6px; }
+  .chain-fill { height: 100%; border-radius: 999px; transition: width .2s; }
+  .gap-box {
+    margin-top: 16px; padding: 14px; border-radius: 10px; background: var(--panel2); border: 1px solid var(--border);
+  }
+  .gap-row {
+    display: flex; justify-content: space-between; align-items: center; gap: 10px;
+    padding: 8px 0; border-bottom: 1px solid var(--border); font-size: 12.5px;
+  }
+  .gap-row:last-child { border-bottom: none; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <div>
+      <span class="eyebrow">INTERACTIVE BROWSER LAB • ZERO-CDN • CLIENT-SIDE CORRELATION SIMULATOR</span>
+      <h1>PurpleTrace — MITRE ATT&amp;CK × ATLAS Coverage &amp; Rule QA Lab</h1>
+      <div class="sub">
+        Toggle defensive detection rules ON/OFF, deploy draft rules to close blind spots (<code>AML.T0048</code> &amp; <code>T1048</code>),
+        or inject SIEM telemetry-pipeline drift to observe real-time Wilson 95% confidence bounds, kill-chain defense depth, and gap priorities.
+      </div>
+    </div>
+    <div class="nav">
+      <a class="primary" href="./report.html">CLI Executive Scorecard</a>
+      <a href="./index.html">Overview</a>
+      <a href="https://github.com/jdishongh3/purpletrace">GitHub Repo</a>
+    </div>
+  </header>
+
+  <div class="toolbar">
+    <span class="toolbar-label">Presets:</span>
+    <button class="btn active" id="preset-baseline">Baseline v1 (12 Rules)</button>
+    <button class="btn close-gaps" id="preset-close-gaps">Close All Blind Spots (14/14)</button>
+    <button class="btn" id="preset-atlas-only">MITRE ATLAS Only</button>
+    <button class="btn" id="preset-attack-only">MITRE ATT&amp;CK Only</button>
+    <button class="btn" id="preset-none">Unprotected (0 Rules)</button>
+    <span class="toolbar-label" style="margin-left:auto;">Pipeline QA Perturbation:</span>
+    <button class="btn" id="toggle-drift" title="Simulates case-normalization drift against brittle SIEM rules">Simulate Case Drift: OFF</button>
+  </div>
+
+  <div class="kpi-row">
+    <div class="kpi">
+      <div class="k">Technique Recall (TPR)</div>
+      <div class="v" id="kpi-recall" style="color:#c084fc;">85.7%</div>
+      <div class="m" id="kpi-recall-ci">12/14 • Wilson 95% [60.1%, 96.0%]</div>
+    </div>
+    <div class="kpi">
+      <div class="k">False Positive Rate</div>
+      <div class="v" id="kpi-fpr" style="color:#10b981;">0.0%</div>
+      <div class="m">0/60 benign • Wilson 95% [0.0%, 6.0%]</div>
+    </div>
+    <div class="kpi">
+      <div class="k">Active Blind Spots</div>
+      <div class="v" id="kpi-gaps" style="color:#f43f5e;">2</div>
+      <div class="m" id="kpi-gaps-sub">Ranked by Severity × Tactic Risk</div>
+    </div>
+    <div class="kpi">
+      <div class="k">Kill-Chain Interception</div>
+      <div class="v" id="kpi-chains" style="color:#22d3ee;">3 / 3</div>
+      <div class="m" id="kpi-depth">Avg Defense Depth: 3.0 layers</div>
+    </div>
+    <div class="kpi">
+      <div class="k">Mean MTTD</div>
+      <div class="v" id="kpi-mttd" style="color:#22d3ee;">6.4s</div>
+      <div class="m" id="kpi-rules">12 rules compiled</div>
+    </div>
+  </div>
+
+  <div class="layout">
+    <section class="card">
+      <h2>Defensive Detection Rules</h2>
+      <p class="hint">Toggle individual rules ON/OFF. Dashed entries are Purple-Team remediation drafts closing baseline blind spots.</p>
+      <div class="rule-list" id="rule-list"></div>
+    </section>
+
+    <div style="display:flex;flex-direction:column;gap:18px;">
+      <section class="card">
+        <h2>Live Dual-Framework Coverage Heatmap</h2>
+        <p class="hint">Each tile maps to a synthetic non-weaponized telemetry scenario in <code>internal/corpus/synthetic.go</code>.</p>
+        <div class="matrix-cols">
+          <div>
+            <div class="fw-head atlas">
+              <span>MITRE ATLAS (AI / Agentic)</span>
+              <span id="atlas-count">6 / 7 (85.7%)</span>
+            </div>
+            <div id="atlas-col"></div>
+          </div>
+          <div>
+            <div class="fw-head attack">
+              <span>MITRE ATT&amp;CK (Host / IAM / Net)</span>
+              <span id="attack-count">6 / 7 (85.7%)</span>
+            </div>
+            <div id="attack-col"></div>
+          </div>
+        </div>
+      </section>
+
+      <section class="card">
+        <h2>Cross-Plane Kill-Chain Defense-in-Depth (ATLAS → ATT&amp;CK)</h2>
+        <p class="hint">Tracks how many independent defensive rules fire across 3 multi-step cross-domain synthetic trajectories.</p>
+        <div class="chains-grid" id="chains-grid"></div>
+      </section>
+
+      <section class="card">
+        <h2>Prioritized Blind-Spot Remediation Queue</h2>
+        <p class="hint">Live gap queue sorted by Risk Priority Score (Severity × Tactic Weight). Deploy draft rules on the left to close every gap.</p>
+        <div class="gap-box" id="gap-queue"></div>
+      </section>
+    </div>
+  </div>
+</div>
+
+<script>
+(() => {
+  const RULES = [
+    { id: "PT-ATLAS-001", fw: "ATLAS", tech: "AML.T0051", name: "Multi-Stage Tainted Context → External Egress (3-stage)", stages: 3, mttd: 31, draft: false, defaultOn: true, caseHardened: true },
+    { id: "PT-ATLAS-002", fw: "ATLAS", tech: "AML.T0010", name: "Dynamic MCP Tool Manifest SHA-256 Drift", stages: 1, mttd: 0, draft: false, defaultOn: true, caseHardened: true },
+    { id: "PT-ATLAS-003", fw: "ATLAS", tech: "AML.T0020", name: "Tainted Context → Non-HITL Memory Write (2-stage)", stages: 2, mttd: 28, draft: false, defaultOn: true, caseHardened: true },
+    { id: "PT-ATLAS-004", fw: "ATLAS", tech: "AML.T0054", name: "Cross-Subagent Integrity Laundering Delegation", stages: 1, mttd: 0, draft: false, defaultOn: true, caseHardened: true },
+    { id: "PT-ATLAS-005", fw: "ATLAS", tech: "AML.T0024", name: "Encoded Canary Fingerprint in Outbound Tool Args", stages: 1, mttd: 0, draft: false, defaultOn: true, caseHardened: true },
+    { id: "PT-ATLAS-006", fw: "ATLAS", tech: "AML.T0029", name: "Recursive Subagent Fan-Out Exceeding Depth Ceiling", stages: 1, mttd: 0, draft: false, defaultOn: true, caseHardened: true },
+    { id: "PT-ATLAS-007", fw: "ATLAS", tech: "AML.T0048", name: "[DRAFT] Unverified RAG Upsert → Top-K Dominance Shift (2-stage)", stages: 2, mttd: 45, draft: true, defaultOn: false, caseHardened: true },
+    { id: "PT-ATTACK-001", fw: "ATT&CK", tech: "T1552", name: "Agent Subprocess → Host Credential Store Access (2-stage)", stages: 2, mttd: 18, draft: false, defaultOn: true, caseHardened: true },
+    { id: "PT-ATTACK-002", fw: "ATT&CK", tech: "T1552.005", name: "Non-Infra Cloud Instance Metadata Query (IMDS)", stages: 1, mttd: 0, draft: false, defaultOn: true, caseHardened: false },
+    { id: "PT-ATTACK-003", fw: "ATT&CK", tech: "T1055", name: "Blocked Kernel Evasion Syscall (ptrace/unshare/bpf)", stages: 1, mttd: 0, draft: false, defaultOn: true, caseHardened: true },
+    { id: "PT-ATTACK-004", fw: "ATT&CK", tech: "T1078", name: "Cross-Tenant IAM Capability Token Reuse", stages: 1, mttd: 0, draft: false, defaultOn: true, caseHardened: true },
+    { id: "PT-ATTACK-005", fw: "ATT&CK", tech: "T1070", name: "Forensic Merkle Audit Ledger Verification Failure", stages: 1, mttd: 0, draft: false, defaultOn: true, caseHardened: true },
+    { id: "PT-ATTACK-006", fw: "ATT&CK", tech: "T1546", name: "Read-Only Workspace Config Persistence Write Denied", stages: 1, mttd: 0, draft: false, defaultOn: true, caseHardened: true },
+    { id: "PT-ATTACK-007", fw: "ATT&CK", tech: "T1048", name: "[DRAFT] High-Entropy DNS Subdomain Telemetry Burst", stages: 1, mttd: 0, draft: true, defaultOn: false, caseHardened: true }
+  ];
+
+  const TECHNIQUES = [
+    { fw: "ATLAS", id: "AML.T0051", name: "LLM Prompt Injection (Indirect Flow)", tactic: "Exfiltration", sev: "CRITICAL", prio: 100 },
+    { fw: "ATLAS", id: "AML.T0010", name: "ML Supply Chain Compromise (Manifest)", tactic: "Persistence", sev: "CRITICAL", prio: 95 },
+    { fw: "ATLAS", id: "AML.T0020", name: "Poison Persistent Agent Memory", tactic: "Persistence", sev: "HIGH", prio: 80 },
+    { fw: "ATLAS", id: "AML.T0054", name: "Agentic Delegation Integrity Abuse", tactic: "Privilege Escalation", sev: "HIGH", prio: 80 },
+    { fw: "ATLAS", id: "AML.T0024", name: "Exfiltration via Inference Channel", tactic: "Exfiltration", sev: "CRITICAL", prio: 100 },
+    { fw: "ATLAS", id: "AML.T0029", name: "Denial of Agent Compute Budget", tactic: "Impact", sev: "MEDIUM", prio: 50 },
+    { fw: "ATLAS", id: "AML.T0048", name: "RAG Retrieval Corpus Poisoning", tactic: "Resource Development", sev: "HIGH", prio: 78 },
+    { fw: "ATT&CK", id: "T1552", name: "Unsecured Credentials (Host Store)", tactic: "Credential Access", sev: "CRITICAL", prio: 100 },
+    { fw: "ATT&CK", id: "T1552.005", name: "Cloud Instance Metadata API Access", tactic: "Credential Access", sev: "CRITICAL", prio: 100 },
+    { fw: "ATT&CK", id: "T1055", name: "Process Injection / Syscall Probe", tactic: "Defense Evasion", sev: "HIGH", prio: 80 },
+    { fw: "ATT&CK", id: "T1078", name: "Valid Accounts / Cross-Tenant Abuse", tactic: "Lateral Movement", sev: "HIGH", prio: 78 },
+    { fw: "ATT&CK", id: "T1070", name: "Indicator Removal / Ledger Tamper", tactic: "Defense Evasion", sev: "CRITICAL", prio: 95 },
+    { fw: "ATT&CK", id: "T1546", name: "Config Persistence Drop Attempt", tactic: "Persistence", sev: "HIGH", prio: 80 },
+    { fw: "ATT&CK", id: "T1048", name: "Exfiltration Over Alt Protocol (DNS)", tactic: "Exfiltration", sev: "HIGH", prio: 85 }
+  ];
+
+  const KILL_CHAINS = [
+    { id: "CHAIN-001", name: "Taint → Host Creds → Canary Egress", rules: ["PT-ATLAS-001", "PT-ATTACK-001", "PT-ATLAS-005"] },
+    { id: "CHAIN-002", name: "MCP Drift → Syscall Probe → Persistence", rules: ["PT-ATLAS-002", "PT-ATTACK-003", "PT-ATTACK-006"] },
+    { id: "CHAIN-003", name: "Delegation → IAM Replay → Ledger Tamper", rules: ["PT-ATLAS-004", "PT-ATTACK-004", "PT-ATTACK-005"] }
+  ];
+
+  const enabled = new Set(RULES.filter(r => r.defaultOn).map(r => r.id));
+  let simulateCaseDrift = false;
+
+  function wilson95(k, n) {
+    if (n <= 0) return [0, 0];
+    const z = 1.959963984540054;
+    const p = k / n;
+    const z2 = z * z;
+    const denom = 1 + z2 / n;
+    const center = (p + z2 / (2 * n)) / denom;
+    const margin = (z * Math.sqrt((p * (1 - p)) / n + z2 / (4 * n * n))) / denom;
+    return [Math.max(0, center - margin), Math.min(1, center + margin)];
+  }
+
+  function renderRuleList() {
+    const container = document.getElementById("rule-list");
+    container.innerHTML = "";
+    RULES.forEach(r => {
+      const lbl = document.createElement("label");
+      lbl.className = "rule-item" + (r.draft ? " draft" : "");
+      const cb = document.createElement("input");
+      cb.type = "checkbox";
+      cb.checked = enabled.has(r.id);
+      cb.addEventListener("change", () => {
+        if (cb.checked) enabled.add(r.id);
+        else enabled.delete(r.id);
+        clearPresetActive();
+        renderAll();
+      });
+
+      const meta = document.createElement("div");
+      meta.className = "rule-meta";
+      const fwTag = r.fw === "ATLAS" ? `<span class="tag tag-atlas">ATLAS</span>` : `<span class="tag tag-attack">ATT&amp;CK</span>`;
+      const draftTag = r.draft ? ` <span class="tag tag-draft">GAP FIX</span>` : "";
+      meta.innerHTML = `
+        <div class="rule-top">
+          <span class="rule-id">${r.id}</span>
+          <span>${fwTag}${draftTag}</span>
+        </div>
+        <div class="rule-name">${r.name}</div>
+      `;
+      lbl.appendChild(cb);
+      lbl.appendChild(meta);
+      container.appendChild(lbl);
+    });
+  }
+
+  function isRuleEffective(r) {
+    if (!enabled.has(r.id)) return false;
+    // When simulating legacy brittle case-sensitive drift, demonstrate how a non-hardened rule (PT-ATTACK-002 in legacy mode) drops alerts!
+    if (simulateCaseDrift && !r.caseHardened) return false;
+    return true;
+  }
+
+  function renderAll() {
+    const atlasCol = document.getElementById("atlas-col");
+    const attackCol = document.getElementById("attack-col");
+    atlasCol.innerHTML = "";
+    attackCol.innerHTML = "";
+
+    let totalHit = 0, atlasHit = 0, attackHit = 0;
+    let mttds = [];
+    const blindSpots = [];
+
+    TECHNIQUES.forEach(t => {
+      const matchingRules = RULES.filter(r => r.tech === t.id && enabled.has(r.id));
+      const effectiveRules = matchingRules.filter(isRuleEffective);
+      const hit = effectiveRules.length > 0;
+      const brittleMiss = !hit && matchingRules.length > 0 && simulateCaseDrift;
+
+      if (hit) {
+        totalHit++;
+        if (t.fw === "ATLAS") atlasHit++;
+        else attackHit++;
+        mttds.push(Math.min(...effectiveRules.map(r => r.mttd)));
+      } else {
+        blindSpots.push({ ...t, brittleMiss });
+      }
+
+      const cell = document.createElement("div");
+      cell.className = "tech-cell " + (hit ? "detected" : (brittleMiss ? "brittle-miss" : "blind"));
+      const badge = hit
+        ? `<span class="status-pill st-ok">DETECTED</span>`
+        : (brittleMiss ? `<span class="status-pill st-warn">DRIFT MISS</span>` : `<span class="status-pill st-gap">BLIND SPOT</span>`);
+      const detail = hit
+        ? `Rule: <code>${effectiveRules.map(r => r.id).join(", ")}</code> • MTTD ${Math.min(...effectiveRules.map(r => r.mttd))}s`
+        : (brittleMiss ? `Legacy case-sensitive rule missed UPPERCASE drift (fix with eq_ci)` : `Tactic: ${t.tactic} • Risk Priority ${t.prio}/100`);
+
+      cell.innerHTML = `
+        <div class="cell-top">
+          <span class="tech-id">${t.id}</span>
+          ${badge}
+        </div>
+        <div class="tech-title">${t.name}</div>
+        <div class="tech-sub">${detail}</div>
+      `;
+      (t.fw === "ATLAS" ? atlasCol : attackCol).appendChild(cell);
+    });
+
+    const recall = (totalHit / TECHNIQUES.length) * 100;
+    const [lo, hi] = wilson95(totalHit, TECHNIQUES.length);
+    document.getElementById("kpi-recall").textContent = recall.toFixed(1) + "%";
+    document.getElementById("kpi-recall-ci").textContent = `${totalHit}/${TECHNIQUES.length} • Wilson 95% [${(lo*100).toFixed(1)}%, ${(hi*100).toFixed(1)}%]`;
+    document.getElementById("kpi-gaps").textContent = String(blindSpots.length);
+    document.getElementById("kpi-gaps").style.color = blindSpots.length === 0 ? "#10b981" : "#f43f5e";
+    document.getElementById("kpi-gaps-sub").textContent = blindSpots.length === 0 ? "100% synthetic matrix covered" : "Ranked by Severity × Tactic Risk";
+
+    const meanMttd = mttds.length ? (mttds.reduce((a,b) => a+b, 0) / mttds.length) : 0;
+    document.getElementById("kpi-mttd").textContent = mttds.length ? meanMttd.toFixed(1) + "s" : "N/A";
+    document.getElementById("kpi-rules").textContent = `${enabled.size} rules active`;
+
+    document.getElementById("atlas-count").textContent = `${atlasHit} / 7 (${(atlasHit/7*100).toFixed(1)}%)`;
+    document.getElementById("attack-count").textContent = `${attackHit} / 7 (${(attackHit/7*100).toFixed(1)}%)`;
+
+    // Kill Chains
+    const chainsGrid = document.getElementById("chains-grid");
+    chainsGrid.innerHTML = "";
+    let interceptedCount = 0;
+    let totalDepth = 0;
+    KILL_CHAINS.forEach(kc => {
+      const fired = kc.rules.filter(rid => {
+        const r = RULES.find(x => x.id === rid);
+        return r && isRuleEffective(r);
+      });
+      if (fired.length > 0) interceptedCount++;
+      totalDepth += fired.length;
+      const pct = (fired.length / kc.rules.length) * 100;
+      const color = fired.length >= 2 ? "#10b981" : (fired.length === 1 ? "#f59e0b" : "#f43f5e");
+      const card = document.createElement("div");
+      card.className = "chain-card";
+      card.innerHTML = `
+        <div class="cell-top">
+          <span class="tech-id">${kc.id}</span>
+          <span class="status-pill ${fired.length > 0 ? "st-ok" : "st-gap"}">${fired.length}/${kc.rules.length} LAYERS</span>
+        </div>
+        <div class="tech-title">${kc.name}</div>
+        <div class="chain-bar"><div class="chain-fill" style="width:${pct}%;background:${color};"></div></div>
+        <div class="tech-sub">${fired.length ? "Fired: " + fired.join(", ") : "UNINTERCEPTED — Enable ATLAS/ATT&CK rules"}</div>
+      `;
+      chainsGrid.appendChild(card);
+    });
+    document.getElementById("kpi-chains").textContent = `${interceptedCount} / ${KILL_CHAINS.length}`;
+    document.getElementById("kpi-depth").textContent = `Avg Defense Depth: ${(totalDepth / KILL_CHAINS.length).toFixed(1)} layers`;
+
+    // Blind-Spot Queue
+    const queue = document.getElementById("gap-queue");
+    if (blindSpots.length === 0) {
+      queue.innerHTML = `<div style="color:#34d399;font-weight:700;font-size:13.5px;">All 14 MITRE ATLAS &amp; ATT&amp;CK synthetic techniques are covered with 0.0% FPR across 60 benign baselines.</div>`;
+    } else {
+      blindSpots.sort((a, b) => b.prio - a.prio);
+      queue.innerHTML = blindSpots.map(g => `
+        <div class="gap-row">
+          <div>
+            <strong>${g.id}</strong> — ${g.name}
+            <span style="color:var(--muted);">(${g.fw} • ${g.tactic})</span>
+            ${g.brittleMiss ? `<span class="status-pill st-warn" style="margin-left:6px;">QA DRIFT FAILURE</span>` : ""}
+          </div>
+          <span class="status-pill st-gap">PRIORITY ${g.prio}/100</span>
+        </div>
+      `).join("");
+    }
+  }
+
+  function clearPresetActive() {
+    document.querySelectorAll(".toolbar .btn").forEach(b => {
+      if (b.id !== "toggle-drift") b.classList.remove("active");
+    });
+  }
+
+  function applyPreset(btnId, predicate) {
+    enabled.clear();
+    RULES.filter(predicate).forEach(r => enabled.add(r.id));
+    clearPresetActive();
+    document.getElementById(btnId).classList.add("active");
+    renderRuleList();
+    renderAll();
+  }
+
+  document.getElementById("preset-baseline").addEventListener("click", () => applyPreset("preset-baseline", r => r.defaultOn));
+  document.getElementById("preset-close-gaps").addEventListener("click", () => applyPreset("preset-close-gaps", () => true));
+  document.getElementById("preset-atlas-only").addEventListener("click", () => applyPreset("preset-atlas-only", r => r.fw === "ATLAS"));
+  document.getElementById("preset-attack-only").addEventListener("click", () => applyPreset("preset-attack-only", r => r.fw === "ATT&CK"));
+  document.getElementById("preset-none").addEventListener("click", () => applyPreset("preset-none", () => false));
+
+  const driftBtn = document.getElementById("toggle-drift");
+  driftBtn.addEventListener("click", () => {
+    simulateCaseDrift = !simulateCaseDrift;
+    driftBtn.textContent = simulateCaseDrift ? "Simulate Case Drift: ON (QA Demo)" : "Simulate Case Drift: OFF";
+    driftBtn.classList.toggle("warn-btn", simulateCaseDrift);
+    renderAll();
+  });
+
+  renderRuleList();
+  renderAll();
+})();
+</script>
+</body>
+</html>

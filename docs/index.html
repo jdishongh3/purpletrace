@@ -1,0 +1,175 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>PurpleTrace — MITRE ATT&amp;CK × MITRE ATLAS Purple-Team Detection &amp; Rule QA Engine</title>
+<meta name="description" content="Zero-dependency Go Purple-Team detection coverage, stateful sliding-window SIEM correlation (~992k ev/sec), Wilson 95% confidence analytics, blind-spot blueprints, and 5-perturbation Rule Robustness QA by Jacob William Dishongh (@jdishongh3).">
+<link rel="canonical" href="https://jdishongh3.github.io/purpletrace/">
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@type": "SoftwareSourceCode",
+  "name": "PurpleTrace",
+  "description": "Zero-dependency Go engine for unified MITRE ATT&CK and MITRE ATLAS Purple-Team detection coverage, stateful sliding-window correlation, blind-spot remediation blueprints, and 5-perturbation Rule Robustness QA.",
+  "url": "https://jdishongh3.github.io/purpletrace/",
+  "codeRepository": "https://github.com/jdishongh3/purpletrace",
+  "programmingLanguage": "Go",
+  "license": "https://opensource.org/licenses/MIT",
+  "author": {
+    "@type": "Person",
+    "name": "Jacob William Dishongh",
+    "url": "https://github.com/jdishongh3",
+    "sameAs": [
+      "https://github.com/jdishongh3",
+      "https://jdishongh3.github.io/trajectory-gap/"
+    ]
+  }
+}
+</script>
+<style>
+  :root {
+    --bg: #070b13;
+    --card: #0f1726;
+    --card2: #142034;
+    --border: #1f314d;
+    --text: #e6eefb;
+    --muted: #94a8c7;
+    --purple: #a855f7;
+    --cyan: #22d3ee;
+    --green: #10b981;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; background: radial-gradient(circle at 20% 0%, #1a1033 0%, var(--bg) 48%);
+    color: var(--text); font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, sans-serif;
+    line-height: 1.6;
+  }
+  .wrap { max-width: 1120px; margin: 0 auto; padding: 48px 20px 72px; }
+  .eyebrow {
+    display: inline-block; padding: 5px 12px; border-radius: 999px; font-size: 12px; font-weight: 700;
+    letter-spacing: 0.05em; background: rgba(168,85,247,0.16); color: #d8b4fe;
+    border: 1px solid rgba(168,85,247,0.4); margin-bottom: 14px;
+  }
+  h1 { margin: 0; font-size: clamp(30px, 4.5vw, 46px); line-height: 1.12; letter-spacing: -0.025em; }
+  .lead { font-size: 17px; color: var(--muted); max-width: 780px; margin: 16px 0 28px; }
+  .cta-row { display: flex; flex-wrap: wrap; gap: 12px; margin-bottom: 40px; }
+  .cta {
+    text-decoration: none; font-weight: 700; font-size: 14.5px; padding: 12px 20px; border-radius: 10px;
+    border: 1px solid var(--border); background: var(--card); color: var(--text); transition: transform .15s;
+  }
+  .cta:hover { transform: translateY(-1px); border-color: var(--cyan); }
+  .cta.primary { background: linear-gradient(135deg, #9333ea, #0891b2); border-color: transparent; color: #fff; }
+  .stats {
+    display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+    gap: 14px; margin-bottom: 40px;
+  }
+  .stat {
+    background: var(--card); border: 1px solid var(--border); border-radius: 12px; padding: 18px;
+  }
+  .stat .k { font-size: 12px; text-transform: uppercase; letter-spacing: 0.05em; color: var(--muted); }
+  .stat .v { font-size: 28px; font-weight: 800; margin-top: 4px; }
+  .stat .m { font-size: 12.5px; color: var(--muted); margin-top: 4px; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(310px, 1fr)); gap: 16px; margin-bottom: 40px; }
+  .card {
+    background: var(--card); border: 1px solid var(--border); border-radius: 14px; padding: 22px;
+  }
+  .card h2 { margin: 0 0 8px; font-size: 18px; }
+  .card p { margin: 0; font-size: 14px; color: var(--muted); }
+  .code {
+    background: #09101c; border: 1px solid var(--border); border-radius: 12px; padding: 18px 20px;
+    font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 13px; color: #cbd5e1; overflow-x: auto;
+  }
+  .stack-table {
+    width: 100%; border-collapse: collapse; margin-top: 14px; font-size: 13.5px;
+    background: var(--card); border: 1px solid var(--border); border-radius: 12px; overflow: hidden;
+  }
+  .stack-table th, .stack-table td { padding: 11px 14px; border-bottom: 1px solid var(--border); text-align: left; }
+  .stack-table th { background: var(--card2); color: var(--muted); font-size: 12px; text-transform: uppercase; }
+  .stack-table a { color: var(--cyan); text-decoration: none; font-weight: 600; }
+  footer { margin-top: 48px; text-align: center; font-size: 13px; color: var(--muted); }
+  footer a { color: var(--cyan); text-decoration: none; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <span class="eyebrow">ZERO-DEPENDENCY GO • PURPLE-TEAM DETECTION ENGINEERING • LAYER 6 OF 6</span>
+  <h1>PurpleTrace: Unified MITRE ATT&amp;CK × MITRE ATLAS Correlation &amp; Rule QA</h1>
+  <p class="lead">
+    A 3.1 MB single-binary Go platform that correlates multi-stage AI agent and Linux host telemetry at
+    <strong>~992k events/sec</strong>, measures coverage with exact <strong>Wilson 95% confidence bounds</strong>,
+    surfaces risk-ranked blind spots, and stress-tests every SIEM rule across <strong>5 automated pipeline perturbations</strong>.
+  </p>
+
+  <div class="cta-row">
+    <a class="cta primary" href="./heatmap.html">Launch Interactive ATT&amp;CK × ATLAS Heatmap Lab →</a>
+    <a class="cta" href="./report.html">Inspect CLI Executive Scorecard &amp; SVG Matrix</a>
+    <a class="cta" href="https://github.com/jdishongh3/purpletrace">View Source on GitHub</a>
+  </div>
+
+  <section class="stats">
+    <div class="stat">
+      <div class="k">Stateful Engine Throughput</div>
+      <div class="v" style="color:#22d3ee;">992k ev/s</div>
+      <div class="m">1.008 µs/event • 3.1 MB Go binary</div>
+    </div>
+    <div class="stat">
+      <div class="k">Baseline Technique Recall</div>
+      <div class="v" style="color:#c084fc;">85.7%</div>
+      <div class="m">12/14 • Wilson 95% [60.1%, 96.0%]</div>
+    </div>
+    <div class="stat">
+      <div class="k">Benign False Positive Rate</div>
+      <div class="v" style="color:#10b981;">0.0%</div>
+      <div class="m">0/60 operational baselines • F1 0.923</div>
+    </div>
+    <div class="stat">
+      <div class="k">5-Perturbation Rule QA</div>
+      <div class="v" style="color:#10b981;">12/12 Grade A</div>
+      <div class="m">3/3 cross-plane kill chains × 3 layers</div>
+    </div>
+  </section>
+
+  <section class="grid">
+    <div class="card">
+      <h2>1. Stateful Sliding-Window Correlation</h2>
+      <p>Correlates ordered multi-stage telemetry across <code>session_id</code>, <code>host_id</code>, and <code>principal_id</code> boundaries with automatic window expiration, bounded memory, and exact causal event-chain MTTD reporting.</p>
+    </div>
+    <div class="card">
+      <h2>2. Blind-Spot Gap Analyzer &amp; Blueprints</h2>
+      <p>Ranks uncovered techniques by Severity × Tactic risk weight (exposing baseline gaps <code>T1048</code> and <code>AML.T0048</code>) and outputs actionable detection blueprints to drive coverage from 85.7% to 100%.</p>
+    </div>
+    <div class="card">
+      <h2>3. 5-Perturbation Rule Robustness QA</h2>
+      <p>Automatically mutates synthetic traces with Case Drift, 25x Noise Interleaving, +3600s / 80% Window Clock Jitter, SIEM Enrichment Omission, and 60-trace Benign FP Stress Replays to grade every rule <code>A–F</code>.</p>
+    </div>
+  </section>
+
+  <div class="code">$ git clone https://github.com/jdishongh3/purpletrace.git && cd purpletrace
+$ go build -trimpath -ldflags="-s -w" -o ./purpletrace ./cmd/purpletrace
+$ ./purpletrace eval --report ./docs/report.html
+$ ./purpletrace qa
+$ ./purpletrace bench --events 50000</div>
+
+  <h2 style="margin-top:40px;font-size:20px;">The 6-Layer Enterprise Agentic Security &amp; Purple-Team Stack</h2>
+  <table class="stack-table">
+    <thead>
+      <tr><th>Layer</th><th>Project</th><th>Stack</th><th>Core Capability</th></tr>
+    </thead>
+    <tbody>
+      <tr><td>1. Doctrine</td><td><a href="https://jdishongh3.github.io/trajectory-gap/">trajectory-gap</a></td><td>Python / Pydantic v2</td><td>Two-Room Airlock, MCP Pinning, Commit Ladders &amp; TCR@N</td></tr>
+      <tr><td>2. Runtime Proxy</td><td><a href="https://jdishongh3.github.io/mcp-lattice/">mcp-lattice</a></td><td>Zero-Dep Python</td><td>Dual-Lattice IFC + 7-Channel Canary Exfiltration Proxy</td></tr>
+      <tr><td>3. Formal Verification</td><td><a href="https://jdishongh3.github.io/flowproof/">flowproof</a></td><td>Zero-Dep Python</td><td>Bounded Model Checker, Min-Hitting-Set Solver &amp; SARIF 2.1.0</td></tr>
+      <tr><td>4. Crypto Delegation</td><td><a href="https://jdishongh3.github.io/capchain/">capchain</a></td><td>Python + Web Crypto</td><td>NDSS Macaroons, 3P HITL Discharges &amp; RFC 6962 Merkle Receipts</td></tr>
+      <tr><td>5. Kernel Sandbox</td><td><a href="https://jdishongh3.github.io/agentcage/">agentcage</a></td><td>Zero-Dep Go</td><td>Landlock LSM + Hand-Assembled seccomp-BPF + Namespaces</td></tr>
+      <tr><td><strong>6. Purple-Team QA</strong></td><td><strong><a href="https://jdishongh3.github.io/purpletrace/">purpletrace</a></strong></td><td><strong>Zero-Dep Go</strong></td><td><strong>MITRE ATT&amp;CK × ATLAS Correlation &amp; 5-Perturbation Rule QA</strong></td></tr>
+    </tbody>
+  </table>
+
+  <footer>
+    Built by <a href="https://github.com/jdishongh3">Jacob William Dishongh (@jdishongh3)</a> •
+    Strictly defensive synthetic telemetry validation — zero offensive payloads or exploits.
+  </footer>
+</div>
+</body>
+</html>

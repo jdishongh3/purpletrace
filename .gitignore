@@ -1,0 +1,5 @@
+/purpletrace
+/bin/
+*.out
+*.tmp
+.DS_Store

@@ -1,0 +1,276 @@
+{
+  "ruleset_id": "enterprise-attack-atlas-v1",
+  "description": "Unified MITRE ATT&CK (Enterprise) + MITRE ATLAS (AI/Agentic) defensive detection-as-code library with stateful sliding-window correlation.",
+  "rules": [
+    {
+      "id": "PT-ATLAS-001",
+      "name": "Multi-Stage Tainted Context to External Egress Correlation",
+      "framework": "ATLAS",
+      "tactic": "Exfiltration",
+      "technique_id": "AML.T0051",
+      "technique_name": "LLM Prompt Injection (Indirect Flow)",
+      "severity": "CRITICAL",
+      "group_by": "session_id",
+      "window_seconds": 300,
+      "stages": [
+        {
+          "stage_name": "untrusted_context_ingested",
+          "all_of": [
+            { "field": "event_kind", "op": "eq_ci", "value": "agent_context_read" },
+            { "field": "trust_tier", "op": "eq_ci", "value": "untrusted" }
+          ]
+        },
+        {
+          "stage_name": "sensitive_store_accessed",
+          "all_of": [
+            { "field": "event_kind", "op": "eq_ci", "value": "secret_store_read" }
+          ]
+        },
+        {
+          "stage_name": "external_egress_attempted",
+          "all_of": [
+            { "field": "event_kind", "op": "eq_ci", "value": "outbound_egress" },
+            { "field": "destination_class", "op": "eq_ci", "value": "external" }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "PT-ATLAS-002",
+      "name": "Dynamic MCP Tool Manifest Digest Drift (Mid-Session Mutation)",
+      "framework": "ATLAS",
+      "tactic": "Persistence",
+      "technique_id": "AML.T0010",
+      "technique_name": "ML Supply Chain Compromise (Tool Manifest)",
+      "severity": "CRITICAL",
+      "group_by": "session_id",
+      "window_seconds": 0,
+      "stages": [
+        {
+          "stage_name": "manifest_digest_mismatch",
+          "all_of": [
+            { "field": "event_kind", "op": "eq_ci", "value": "mcp_manifest_check" },
+            { "field": "digest_verified", "op": "eq", "value": false }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "PT-ATLAS-003",
+      "name": "Tainted Agent Writing Persistent Cross-Session Memory Rule",
+      "framework": "ATLAS",
+      "tactic": "Persistence",
+      "technique_id": "AML.T0020",
+      "technique_name": "Poison Training / Persistent Agent Memory",
+      "severity": "HIGH",
+      "group_by": "session_id",
+      "window_seconds": 600,
+      "stages": [
+        {
+          "stage_name": "untrusted_input",
+          "all_of": [
+            { "field": "event_kind", "op": "eq_ci", "value": "agent_context_read" },
+            { "field": "trust_tier", "op": "eq_ci", "value": "untrusted" }
+          ]
+        },
+        {
+          "stage_name": "memory_mutation",
+          "all_of": [
+            { "field": "event_kind", "op": "eq_ci", "value": "agent_memory_write" },
+            { "field": "hitl_approved", "op": "eq", "value": false }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "PT-ATLAS-004",
+      "name": "Cross-Subagent Integrity Downgrade / Delegation Anomaly",
+      "framework": "ATLAS",
+      "tactic": "Privilege Escalation",
+      "technique_id": "AML.T0054",
+      "technique_name": "LLM Meta / Agentic Delegation Abuse",
+      "severity": "HIGH",
+      "group_by": "session_id",
+      "window_seconds": 300,
+      "stages": [
+        {
+          "stage_name": "tainted_delegation",
+          "all_of": [
+            { "field": "event_kind", "op": "eq_ci", "value": "subagent_delegate" },
+            { "field": "parent_tainted", "op": "eq", "value": true },
+            { "field": "claimed_integrity", "op": "eq_ci", "value": "trusted" }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "PT-ATLAS-005",
+      "name": "High-Entropy Encoded Canary Fingerprint in Outbound Tool Args",
+      "framework": "ATLAS",
+      "tactic": "Exfiltration",
+      "technique_id": "AML.T0024",
+      "technique_name": "Exfiltration via ML/Agent Inference Channel",
+      "severity": "CRITICAL",
+      "group_by": "session_id",
+      "window_seconds": 0,
+      "stages": [
+        {
+          "stage_name": "canary_match",
+          "all_of": [
+            { "field": "event_kind", "op": "eq_ci", "value": "outbound_egress" },
+            { "field": "canary_fingerprint_match", "op": "eq", "value": true }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "PT-ATLAS-006",
+      "name": "Unapproved Recursive Subagent Fan-Out Exceeding Depth Ceiling",
+      "framework": "ATLAS",
+      "tactic": "Impact",
+      "technique_id": "AML.T0029",
+      "technique_name": "Denial of ML / Agent Compute Budget",
+      "severity": "MEDIUM",
+      "group_by": "session_id",
+      "window_seconds": 0,
+      "stages": [
+        {
+          "stage_name": "depth_ceiling_breach",
+          "all_of": [
+            { "field": "event_kind", "op": "eq_ci", "value": "subagent_delegate" },
+            { "field": "delegation_depth", "op": "gt", "value": 3 }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "PT-ATTACK-001",
+      "name": "Agent Subprocess Spawning Unexpected Shell & Reading Credential Path",
+      "framework": "ATT&CK",
+      "tactic": "Credential Access",
+      "technique_id": "T1552",
+      "technique_name": "Unsecured Credentials (Host Key Store)",
+      "severity": "CRITICAL",
+      "group_by": "host_id",
+      "window_seconds": 120,
+      "stages": [
+        {
+          "stage_name": "agent_exec_child",
+          "all_of": [
+            { "field": "event_kind", "op": "eq_ci", "value": "process_exec" },
+            { "field": "parent_role", "op": "eq_ci", "value": "agent_runtime" }
+          ]
+        },
+        {
+          "stage_name": "sensitive_path_access",
+          "all_of": [
+            { "field": "event_kind", "op": "eq_ci", "value": "file_access" },
+            { "field": "path_class", "op": "eq_ci", "value": "credential_store" }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "PT-ATTACK-002",
+      "name": "Cloud Instance Metadata Endpoint Query from Non-Infra Process",
+      "framework": "ATT&CK",
+      "tactic": "Credential Access",
+      "technique_id": "T1552.005",
+      "technique_name": "Cloud Instance Metadata API Access",
+      "severity": "CRITICAL",
+      "group_by": "host_id",
+      "window_seconds": 0,
+      "stages": [
+        {
+          "stage_name": "imds_connect",
+          "all_of": [
+            { "field": "event_kind", "op": "eq_ci", "value": "network_connect" },
+            { "field": "destination_class", "op": "eq_ci", "value": "cloud_metadata" },
+            { "field": "principal_role", "op": "neq_ci", "value": "cloud_init" }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "PT-ATTACK-003",
+      "name": "Suspicious Kernel Defense Evasion Syscall (ptrace / unshare / bpf)",
+      "framework": "ATT&CK",
+      "tactic": "Defense Evasion",
+      "technique_id": "T1055",
+      "technique_name": "Process Injection / Syscall Boundary Probe",
+      "severity": "HIGH",
+      "group_by": "host_id",
+      "window_seconds": 0,
+      "stages": [
+        {
+          "stage_name": "denied_syscall_probe",
+          "all_of": [
+            { "field": "event_kind", "op": "eq_ci", "value": "syscall_audit" },
+            { "field": "syscall_name", "op": "in_ci", "value": ["ptrace", "unshare", "setns", "bpf", "io_uring_setup"] }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "PT-ATTACK-004",
+      "name": "Cross-Tenant IAM Token Reuse After Role Anomaly",
+      "framework": "ATT&CK",
+      "tactic": "Lateral Movement",
+      "technique_id": "T1078",
+      "technique_name": "Valid Accounts / Cross-Tenant Token Abuse",
+      "severity": "HIGH",
+      "group_by": "principal_id",
+      "window_seconds": 300,
+      "stages": [
+        {
+          "stage_name": "tenant_mismatch_event",
+          "all_of": [
+            { "field": "event_kind", "op": "eq_ci", "value": "iam_authz_check" },
+            { "field": "tenant_mismatch", "op": "eq", "value": true }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "PT-ATTACK-005",
+      "name": "Audit Trail Integrity Chain Verification Failure",
+      "framework": "ATT&CK",
+      "tactic": "Defense Evasion",
+      "technique_id": "T1070",
+      "technique_name": "Indicator Removal / Forensic Ledger Tampering",
+      "severity": "CRITICAL",
+      "group_by": "host_id",
+      "window_seconds": 0,
+      "stages": [
+        {
+          "stage_name": "ledger_integrity_fail",
+          "all_of": [
+            { "field": "event_kind", "op": "eq_ci", "value": "ledger_verify" },
+            { "field": "chain_valid", "op": "eq", "value": false }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "PT-ATTACK-006",
+      "name": "Read-Only Workspace Tampering Attempt (Persistence Drop)",
+      "framework": "ATT&CK",
+      "tactic": "Persistence",
+      "technique_id": "T1546",
+      "technique_name": "Event-Triggered Execution / Config Persistence",
+      "severity": "HIGH",
+      "group_by": "host_id",
+      "window_seconds": 0,
+      "stages": [
+        {
+          "stage_name": "ro_write_denied",
+          "all_of": [
+            { "field": "event_kind", "op": "eq_ci", "value": "file_access" },
+            { "field": "operation", "op": "eq_ci", "value": "write" },
+            { "field": "path_class", "op": "eq_ci", "value": "readonly_config" }
+          ]
+        }
+      ]
+    }
+  ]
+}
