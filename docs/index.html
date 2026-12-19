@@ -78,7 +78,8 @@
   .card p { margin: 0; font-size: 14px; color: var(--muted); }
   .code {
     background: #09101c; border: 1px solid var(--border); border-radius: 12px; padding: 18px 20px;
-    font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 13px; color: #cbd5e1; overflow-x: auto;
+    font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 13px; color: #cbd5e1;
+    overflow-x: auto; white-space: pre; line-height: 1.7; margin: 0;
   }
   .stack-table {
     width: 100%; border-collapse: collapse; margin-top: 14px; font-size: 13.5px;
@@ -145,11 +146,11 @@
     </div>
   </section>
 
-  <div class="code">$ git clone https://github.com/jdishongh3/purpletrace.git && cd purpletrace
+  <pre class="code">$ git clone https://github.com/jdishongh3/purpletrace.git &amp;&amp; cd purpletrace
 $ go build -trimpath -ldflags="-s -w" -o ./purpletrace ./cmd/purpletrace
 $ ./purpletrace eval --report ./docs/report.html
 $ ./purpletrace qa
-$ ./purpletrace bench --events 50000</div>
+$ ./purpletrace bench --events 50000</pre>
 
   <h2 style="margin-top:40px;font-size:20px;">The 6-Layer Enterprise Agentic Security &amp; Purple-Team Stack</h2>
   <table class="stack-table">
