@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"math"
 	"strings"
+	"unicode"
 
 	"github.com/jdishongh3/purpletrace/internal/engine"
 	"github.com/jdishongh3/purpletrace/internal/schema"
@@ -55,10 +56,13 @@ var perturbationNames = []string{
 
 // RunQA stress-tests every rule in `rs` against the 5 telemetry-pipeline perturbations.
 func RunQA(rs schema.Ruleset, scenarios []schema.Scenario) (QAReport, error) {
+	if err := schema.ValidateRuleset(rs); err != nil {
+		return QAReport{}, err
+	}
 	rep := QAReport{
 		RulesetID:     rs.RulesetID,
 		TotalRules:    len(rs.Rules),
-		Perturbations: perturbationNames,
+		Perturbations: append([]string(nil), perturbationNames...),
 		Results:       make([]RuleQAResult, 0, len(rs.Rules)),
 	}
 
@@ -70,6 +74,12 @@ func RunQA(rs schema.Ruleset, scenarios []schema.Scenario) (QAReport, error) {
 		} else {
 			benign = append(benign, sc)
 		}
+	}
+
+	// Precompute case-drifted benign baselines once instead of repeating per rule.
+	driftedBenign := make([]schema.Scenario, len(benign))
+	for i, bsc := range benign {
+		driftedBenign[i] = perturbCaseDrift(bsc)
 	}
 
 	totalScore := 0
@@ -113,10 +123,22 @@ func RunQA(rs schema.Ruleset, scenarios []schema.Scenario) (QAReport, error) {
 			continue
 		}
 
+		// Pre-evaluate unmodified benign scenarios once per rule to distinguish
+		// baseline false positives from case-drift-induced false positives (e.g. brittle neq).
+		benignBaselineFP := make([]bool, len(benign))
+		fpHits := 0
+		for bi, bsc := range benign {
+			if len(eng.EvaluateScenario(bsc)) > 0 {
+				benignBaselineFP[bi] = true
+				fpHits++
+			}
+		}
+
 		score := 0
 
-		// 1. CaseNormalizationDrift
+		// 1. CaseNormalizationDrift (both recall under case drift and resistance to drift-induced FPs)
 		p1Pass := true
+		p1DriftFP := 0
 		for _, sc := range positiveScenarios {
 			mut := perturbCaseDrift(sc)
 			if len(eng.EvaluateScenario(mut)) == 0 {
@@ -125,10 +147,28 @@ func RunQA(rs schema.Ruleset, scenarios []schema.Scenario) (QAReport, error) {
 			}
 		}
 		if p1Pass {
+			for bi := range benign {
+				if benignBaselineFP[bi] {
+					continue
+				}
+				if len(eng.EvaluateScenario(driftedBenign[bi])) > 0 {
+					p1Pass = false
+					p1DriftFP++
+				}
+			}
+		}
+		if p1Pass {
 			score += 20
 			res.Perturbations = append(res.Perturbations, PerturbationOutcome{
 				Name: "CaseNormalizationDrift", Passed: true, Detail: "Resilient to UPPER/MixedCase telemetry string drift",
 			})
+		} else if p1DriftFP > 0 {
+			res.Perturbations = append(res.Perturbations, PerturbationOutcome{
+				Name:   "CaseNormalizationDrift",
+				Passed: false,
+				Detail: fmt.Sprintf("Triggered %d drift-induced false positive(s) under case drift — replace neq with neq_ci", p1DriftFP),
+			})
+			res.DiagnosticAlerts = append(res.DiagnosticAlerts, "Brittle case-sensitive negative predicate (neq) induced false positives under case drift")
 		} else {
 			res.Perturbations = append(res.Perturbations, PerturbationOutcome{
 				Name: "CaseNormalizationDrift", Passed: false, Detail: "Missed alert under case drift — replace eq/in with eq_ci/in_ci",
@@ -200,12 +240,6 @@ func RunQA(rs schema.Ruleset, scenarios []schema.Scenario) (QAReport, error) {
 		}
 
 		// 5. BenignFPStressReplay (zero FPs across all benign baseline scenarios)
-		fpHits := 0
-		for _, bsc := range benign {
-			if len(eng.EvaluateScenario(bsc)) > 0 {
-				fpHits++
-			}
-		}
 		if fpHits == 0 {
 			score += 20
 			res.Perturbations = append(res.Perturbations, PerturbationOutcome{
@@ -270,22 +304,24 @@ func perturbCaseDrift(sc schema.Scenario) schema.Scenario {
 func alternateCase(s string) string {
 	var b strings.Builder
 	b.Grow(len(s))
-	for i, r := range s {
-		if i%2 == 0 {
-			b.WriteString(strings.ToUpper(string(r)))
+	idx := 0
+	for _, r := range s {
+		if idx%2 == 0 {
+			b.WriteRune(unicode.ToUpper(r))
 		} else {
-			b.WriteString(strings.ToLower(string(r)))
+			b.WriteRune(unicode.ToLower(r))
 		}
+		idx++
 	}
 	return b.String()
 }
 
 func perturbNoiseInterleaving(sc schema.Scenario, noiseCount int) schema.Scenario {
 	cp := sc.Clone()
-	if len(cp.Events) == 0 {
+	if len(cp.Events) == 0 || noiseCount <= 0 {
 		return cp
 	}
-	var out []schema.TelemetryEvent
+	out := make([]schema.TelemetryEvent, 0, len(cp.Events)*(noiseCount+1))
 	for idx, ev := range cp.Events {
 		out = append(out, ev)
 		// Insert benign telemetry on both the same entity and neighboring entities.
@@ -298,16 +334,20 @@ func perturbNoiseInterleaving(sc schema.Scenario, noiseCount int) schema.Scenari
 				}
 			}
 			sid := ev.SessionID
+			hid := ev.HostID
+			pid := ev.PrincipalID
 			if j%2 == 1 {
 				sid = fmt.Sprintf("sess-noise-bg-%d", j)
+				hid = fmt.Sprintf("host-noise-bg-%d", j)
+				pid = fmt.Sprintf("principal-noise-bg-%d", j)
 			}
 			out = append(out, schema.TelemetryEvent{
 				EventID:     fmt.Sprintf("noise-%d-%d", idx, j),
 				Timestamp:   ts,
 				EventKind:   "health_heartbeat",
 				SessionID:   sid,
-				HostID:      ev.HostID,
-				PrincipalID: ev.PrincipalID,
+				HostID:      hid,
+				PrincipalID: pid,
 				Attributes: map[string]any{
 					"status": "ok",
 					"cpu":    0.18,
@@ -332,12 +372,9 @@ func perturbClockJitter(sc schema.Scenario, windowSeconds int64) schema.Scenario
 		return cp
 	}
 	targetSpan := int64(float64(windowSeconds) * 0.80)
-	step := targetSpan / int64(len(cp.Events)-1)
-	if step < 1 {
-		step = 1
-	}
+	intervals := int64(len(cp.Events) - 1)
 	for i := range cp.Events {
-		cp.Events[i].Timestamp = base + int64(i)*step
+		cp.Events[i].Timestamp = base + (targetSpan*int64(i))/intervals
 	}
 	return cp
 }

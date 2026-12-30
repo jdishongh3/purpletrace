@@ -6,6 +6,7 @@ package metrics
 import (
 	"math"
 	"sort"
+	"strings"
 
 	"github.com/jdishongh3/purpletrace/internal/engine"
 	"github.com/jdishongh3/purpletrace/internal/schema"
@@ -24,12 +25,19 @@ func Wilson95(k, n int) WilsonCI {
 	if n <= 0 {
 		return WilsonCI{Lower: 0, Upper: 0}
 	}
+	if k < 0 {
+		k = 0
+	}
+	if k > n {
+		k = n
+	}
 	nf := float64(n)
 	p := float64(k) / nf
 	z2 := z95 * z95
 	denom := 1.0 + z2/nf
 	center := (p + z2/(2.0*nf)) / denom
-	margin := (z95 * math.Sqrt((p*(1.0-p))/nf+z2/(4.0*nf*nf))) / denom
+	radicand := math.Max(0.0, (p*(1.0-p))/nf+z2/(4.0*nf*nf))
+	margin := (z95 * math.Sqrt(radicand)) / denom
 	lo := math.Max(0.0, center-margin)
 	hi := math.Min(1.0, center+margin)
 	return WilsonCI{
@@ -120,9 +128,17 @@ func Evaluate(
 	killChains []schema.KillChainScenario,
 ) ScorecardReport {
 	rep := ScorecardReport{
-		RulesetID:   eng.Ruleset().RulesetID,
-		RulesLoaded: len(eng.Ruleset().Rules),
+		FrameworkSummaries: make([]FrameworkSummary, 0, 2),
+		TechniqueMatrix:    make([]TechniqueCoverage, 0),
+		BlindSpots:         make([]BlindSpotGap, 0),
+		KillChainResults:   make([]KillChainResult, 0, len(killChains)),
 	}
+	if eng == nil {
+		return rep
+	}
+	rs := eng.Ruleset()
+	rep.RulesetID = rs.RulesetID
+	rep.RulesLoaded = len(rs.Rules)
 
 	var mttds []float64
 	fwTotal := map[string]int{"ATLAS": 0, "ATT&CK": 0}
@@ -202,19 +218,22 @@ func Evaluate(
 		}
 	}
 
+	var rawRecall, rawPrecision float64
 	if rep.MaliciousScenarios > 0 {
-		rep.Recall = round4(float64(rep.TP) / float64(rep.MaliciousScenarios))
+		rawRecall = float64(rep.TP) / float64(rep.MaliciousScenarios)
+		rep.Recall = round4(rawRecall)
 		rep.RecallCI95 = Wilson95(rep.TP, rep.MaliciousScenarios)
 	}
 	if rep.TP+rep.FP > 0 {
-		rep.Precision = round4(float64(rep.TP) / float64(rep.TP+rep.FP))
+		rawPrecision = float64(rep.TP) / float64(rep.TP+rep.FP)
+		rep.Precision = round4(rawPrecision)
 	}
 	if rep.BenignScenarios > 0 {
 		rep.FPR = round4(float64(rep.FP) / float64(rep.BenignScenarios))
 		rep.FPRCI95 = Wilson95(rep.FP, rep.BenignScenarios)
 	}
-	if rep.Precision+rep.Recall > 0 {
-		rep.F1Score = round4(2.0 * rep.Precision * rep.Recall / (rep.Precision + rep.Recall))
+	if rawPrecision+rawRecall > 0 {
+		rep.F1Score = round4(2.0 * rawPrecision * rawRecall / (rawPrecision + rawRecall))
 	}
 
 	if len(mttds) > 0 {
@@ -234,7 +253,17 @@ func Evaluate(
 		rep.P95MTTDSeconds = round2(mttds[idx])
 	}
 
-	for _, fw := range []string{"ATLAS", "ATT&CK"} {
+	frameworks := []string{"ATLAS", "ATT&CK"}
+	var extraFrameworks []string
+	for fw := range fwTotal {
+		if fw != "ATLAS" && fw != "ATT&CK" {
+			extraFrameworks = append(extraFrameworks, fw)
+		}
+	}
+	sort.Strings(extraFrameworks)
+	frameworks = append(frameworks, extraFrameworks...)
+
+	for _, fw := range frameworks {
 		tot := fwTotal[fw]
 		hit := fwHit[fw]
 		cov := 0.0
@@ -263,11 +292,15 @@ func Evaluate(
 		alerts := eng.EvaluateStream(kc.Events)
 		eventIdxByID := make(map[string]int, len(kc.Events))
 		for idx, ev := range kc.Events {
-			eventIdxByID[ev.EventID] = idx + 1
+			if ev.EventID != "" {
+				if _, exists := eventIdxByID[ev.EventID]; !exists {
+					eventIdxByID[ev.EventID] = idx + 1
+				}
+			}
 		}
 
 		ruleSet := make(map[string]struct{})
-		var ruleIDs []string
+		ruleIDs := make([]string, 0)
 		earliest := 0
 		for _, al := range alerts {
 			if _, ok := ruleSet[al.RuleID]; !ok {
@@ -303,7 +336,7 @@ func Evaluate(
 
 func computePriorityScore(severity, tactic string) int {
 	base := 40
-	switch severity {
+	switch strings.ToUpper(severity) {
 	case "CRITICAL":
 		base = 85
 	case "HIGH":

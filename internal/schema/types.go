@@ -3,10 +3,15 @@
 package schema
 
 import (
+	"bytes"
 	"encoding/json"
 	"fmt"
+	"io"
 	"os"
+	"strings"
 )
+
+const maxRulesetBytes = 16 << 20 // 16 MiB defensive upper bound for custom JSON rulesets
 
 // TelemetryEvent represents a single normalized, non-weaponized security telemetry record
 // emitted by an AI agent runtime, MCP proxy, IAM broker, or Linux kernel sandbox audit log.
@@ -59,22 +64,44 @@ func (e TelemetryEvent) GroupKey(groupBy string) string {
 		if e.PrincipalID != "" {
 			return e.PrincipalID
 		}
+	case "":
+		// Fall through to default entity precedence below.
 	default:
-		if v, ok := e.GetField(groupBy); ok {
-			return fmt.Sprint(v)
+		if v, ok := e.GetField(groupBy); ok && v != nil {
+			if s, isStr := v.(string); isStr {
+				if s != "" {
+					return s
+				}
+			} else {
+				return fmt.Sprint(v)
+			}
 		}
 	}
 	// Fallback chain when a specific correlation key is omitted.
+	// When groupBy was explicitly requested but missing, namespace the fallback key
+	// so it cannot collide with legitimate entities in the requested namespace.
+	if groupBy == "" {
+		if e.SessionID != "" {
+			return e.SessionID
+		}
+		if e.HostID != "" {
+			return e.HostID
+		}
+		if e.PrincipalID != "" {
+			return e.PrincipalID
+		}
+		return "global"
+	}
 	if e.SessionID != "" {
-		return e.SessionID
+		return "fallback:session_id:" + e.SessionID
 	}
 	if e.HostID != "" {
-		return e.HostID
+		return "fallback:host_id:" + e.HostID
 	}
 	if e.PrincipalID != "" {
-		return e.PrincipalID
+		return "fallback:principal_id:" + e.PrincipalID
 	}
-	return "global"
+	return "fallback:global"
 }
 
 // Clone returns a deep copy of the TelemetryEvent safe for perturbation testing.
@@ -83,10 +110,33 @@ func (e TelemetryEvent) Clone() TelemetryEvent {
 	if e.Attributes != nil {
 		cp.Attributes = make(map[string]any, len(e.Attributes))
 		for k, v := range e.Attributes {
-			cp.Attributes[k] = v
+			cp.Attributes[k] = cloneValue(v)
 		}
 	}
 	return cp
+}
+
+func cloneValue(v any) any {
+	switch val := v.(type) {
+	case map[string]any:
+		out := make(map[string]any, len(val))
+		for k, elem := range val {
+			out[k] = cloneValue(elem)
+		}
+		return out
+	case []any:
+		out := make([]any, len(val))
+		for i, elem := range val {
+			out[i] = cloneValue(elem)
+		}
+		return out
+	case []string:
+		out := make([]string, len(val))
+		copy(out, val)
+		return out
+	default:
+		return v
+	}
 }
 
 // Predicate defines a single deterministic field comparison inside a detection stage.
@@ -126,28 +176,117 @@ type Ruleset struct {
 	Rules       []DetectionRule `json:"rules"`
 }
 
-// LoadRulesetBytes parses a JSON ruleset payload into a validated Ruleset.
-func LoadRulesetBytes(data []byte) (Ruleset, error) {
-	var rs Ruleset
-	if err := json.Unmarshal(data, &rs); err != nil {
-		return Ruleset{}, fmt.Errorf("parse ruleset JSON: %w", err)
-	}
-	if len(rs.Rules) == 0 {
-		return Ruleset{}, fmt.Errorf("ruleset %q contains zero rules", rs.RulesetID)
+// Clone returns a deep copy of the Ruleset, isolating rules, stages, and predicates.
+func (rs Ruleset) Clone() Ruleset {
+	cp := Ruleset{
+		RulesetID:   rs.RulesetID,
+		Description: rs.Description,
+		Rules:       make([]DetectionRule, len(rs.Rules)),
 	}
 	for i, r := range rs.Rules {
-		if r.ID == "" || len(r.Stages) == 0 {
-			return Ruleset{}, fmt.Errorf("rule[%d] (%q) missing id or stages", i, r.ID)
+		rcp := r
+		rcp.Stages = make([]CorrelationStage, len(r.Stages))
+		for j, st := range r.Stages {
+			scp := CorrelationStage{
+				StageName: st.StageName,
+			}
+			if len(st.AllOf) > 0 {
+				scp.AllOf = make([]Predicate, len(st.AllOf))
+				for k, p := range st.AllOf {
+					p.Value = cloneValue(p.Value)
+					scp.AllOf[k] = p
+				}
+			}
+			if len(st.AnyOf) > 0 {
+				scp.AnyOf = make([]Predicate, len(st.AnyOf))
+				for k, p := range st.AnyOf {
+					p.Value = cloneValue(p.Value)
+					scp.AnyOf[k] = p
+				}
+			}
+			rcp.Stages[j] = scp
 		}
+		cp.Rules[i] = rcp
+	}
+	return cp
+}
+
+// ValidateRuleset enforces structural invariants on a Ruleset prior to compilation.
+func ValidateRuleset(rs Ruleset) error {
+	if len(rs.Rules) == 0 {
+		return fmt.Errorf("ruleset %q contains zero rules", rs.RulesetID)
+	}
+	seenIDs := make(map[string]struct{}, len(rs.Rules))
+	for i, r := range rs.Rules {
+		if strings.TrimSpace(r.ID) == "" {
+			return fmt.Errorf("rule[%d] missing id", i)
+		}
+		if _, dup := seenIDs[r.ID]; dup {
+			return fmt.Errorf("duplicate rule id %q", r.ID)
+		}
+		seenIDs[r.ID] = struct{}{}
+		if r.WindowSeconds < 0 {
+			return fmt.Errorf("rule %q has negative window_seconds %d", r.ID, r.WindowSeconds)
+		}
+		if len(r.Stages) == 0 {
+			return fmt.Errorf("rule[%d] (%q) missing stages", i, r.ID)
+		}
+		for j, st := range r.Stages {
+			if len(st.AllOf) == 0 && len(st.AnyOf) == 0 {
+				return fmt.Errorf("rule %q stage[%d] (%q) has zero predicates", r.ID, j, st.StageName)
+			}
+			for _, p := range st.AllOf {
+				if strings.TrimSpace(p.Field) == "" {
+					return fmt.Errorf("rule %q stage %q has predicate with empty field", r.ID, st.StageName)
+				}
+			}
+			for _, p := range st.AnyOf {
+				if strings.TrimSpace(p.Field) == "" {
+					return fmt.Errorf("rule %q stage %q has predicate with empty field", r.ID, st.StageName)
+				}
+			}
+		}
+	}
+	return nil
+}
+
+// LoadRulesetBytes parses a JSON ruleset payload into a validated Ruleset.
+// Numbers are decoded with json.Number to preserve exact 64-bit integer precision.
+func LoadRulesetBytes(data []byte) (Ruleset, error) {
+	if len(data) > maxRulesetBytes {
+		return Ruleset{}, fmt.Errorf("ruleset payload exceeds maximum allowed size (%d bytes)", maxRulesetBytes)
+	}
+	dec := json.NewDecoder(bytes.NewReader(data))
+	dec.UseNumber()
+	var rs Ruleset
+	if err := dec.Decode(&rs); err != nil {
+		return Ruleset{}, fmt.Errorf("parse ruleset JSON: %w", err)
+	}
+	// Reject trailing tokens after the root JSON object.
+	var trailing any
+	if err := dec.Decode(&trailing); err != io.EOF {
+		return Ruleset{}, fmt.Errorf("parse ruleset JSON: unexpected trailing content")
+	}
+	if err := ValidateRuleset(rs); err != nil {
+		return Ruleset{}, err
 	}
 	return rs, nil
 }
 
-// LoadRulesetFile reads and parses a JSON ruleset from disk.
+// LoadRulesetFile reads and parses a JSON ruleset from disk with bounded read size.
 func LoadRulesetFile(path string) (Ruleset, error) {
-	raw, err := os.ReadFile(path)
+	f, err := os.Open(path)
 	if err != nil {
 		return Ruleset{}, fmt.Errorf("read ruleset %s: %w", path, err)
+	}
+	defer f.Close()
+
+	raw, err := io.ReadAll(io.LimitReader(f, maxRulesetBytes+1))
+	if err != nil {
+		return Ruleset{}, fmt.Errorf("read ruleset %s: %w", path, err)
+	}
+	if len(raw) > maxRulesetBytes {
+		return Ruleset{}, fmt.Errorf("read ruleset %s: file exceeds maximum allowed size (%d bytes)", path, maxRulesetBytes)
 	}
 	return LoadRulesetBytes(raw)
 }

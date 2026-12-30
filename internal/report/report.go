@@ -5,7 +5,9 @@ package report
 import (
 	"fmt"
 	"html"
+	"math"
 	"os"
+	"path/filepath"
 	"strings"
 
 	"github.com/jdishongh3/purpletrace/internal/metrics"
@@ -25,6 +27,10 @@ func RenderHTML(score metrics.ScorecardReport, qa robustness.QAReport, eventsPer
 	recHi := score.RecallCI95.Upper * 100.0
 	fprLo := score.FPRCI95.Lower * 100.0
 	fprHi := score.FPRCI95.Upper * 100.0
+
+	if math.IsNaN(eventsPerSec) || math.IsInf(eventsPerSec, 0) || eventsPerSec < 0 {
+		eventsPerSec = 0
+	}
 
 	svgHeatmap := renderCoverageSVG(score)
 
@@ -136,7 +142,8 @@ func RenderHTML(score metrics.ScorecardReport, qa robustness.QAReport, eventsPer
       <h1>MITRE ATT&amp;CK × MITRE ATLAS Coverage &amp; Rule Robustness QA</h1>
       <div class="sub">
         Generated directly by the zero-dependency Go correlation engine (<code>purpletrace eval</code>) over
-        100% synthetic non-weaponized telemetry fixtures (14 technique emulations + 60 benign operational baselines + 3 cross-plane kill chains).
+        `)
+	b.WriteString(fmt.Sprintf(`100%% synthetic non-weaponized telemetry fixtures (%d technique emulations + %d benign operational baselines + %d cross-plane kill chains).
       </div>
     </div>
     <div class="nav-links">
@@ -145,7 +152,7 @@ func RenderHTML(score metrics.ScorecardReport, qa robustness.QAReport, eventsPer
       <a href="https://github.com/jdishongh3/purpletrace">GitHub Repo</a>
     </div>
   </header>
-`)
+`, score.MaliciousScenarios, score.BenignScenarios, len(score.KillChainResults)))
 
 	// KPI cards
 	b.WriteString(`<section class="kpi-grid">`)
@@ -173,12 +180,20 @@ func RenderHTML(score metrics.ScorecardReport, qa robustness.QAReport, eventsPer
       <div class="val cyan">%.1fs / %.1fs</div>
       <div class="meta">Sliding-window causal correlation</div>
     </div>`, score.MeanMTTDSeconds, score.P95MTTDSeconds))
+	avgDepth := 0.0
+	if len(score.KillChainResults) > 0 {
+		totalDepth := 0
+		for _, kc := range score.KillChainResults {
+			totalDepth += kc.DefenseDepth
+		}
+		avgDepth = float64(totalDepth) / float64(len(score.KillChainResults))
+	}
 	b.WriteString(fmt.Sprintf(`
     <div class="kpi">
       <div class="label">Kill-Chain Interception</div>
       <div class="val green">%d / %d</div>
-      <div class="meta">3x defense-in-depth rules per chain</div>
-    </div>`, score.KillChainIntercepted, len(score.KillChainResults)))
+      <div class="meta">%.1fx avg defense-in-depth rules per chain</div>
+    </div>`, score.KillChainIntercepted, len(score.KillChainResults), avgDepth))
 	b.WriteString(fmt.Sprintf(`
     <div class="kpi">
       <div class="label">Rule Robustness QA</div>
@@ -203,17 +218,21 @@ func RenderHTML(score metrics.ScorecardReport, qa robustness.QAReport, eventsPer
     <h2>Prioritized Detection Blind-Spot Remediation Queue</h2>
     <p class="desc">Uncovered techniques ranked by Severity × Tactic Risk Priority Score with ready-to-implement detection blueprints.</p>
     <div class="gap-grid">`)
+	if len(score.BlindSpots) == 0 {
+		b.WriteString(`<div style="color:#34d399;font-weight:700;font-size:13.5px;">Zero blind spots detected — 100% of synthetic techniques are covered.</div>`)
+	}
 	for _, gap := range score.BlindSpots {
 		fwClass := "pill-attack"
 		if gap.Framework == "ATLAS" {
 			fwClass = "pill-atlas"
 		}
+		sevClass := severityPillClass(gap.Severity)
 		b.WriteString(fmt.Sprintf(`
       <div class="gap-card">
         <div>
           <span class="pill %s">%s</span>
           <span class="pill pill-gap">BLIND SPOT • PRIORITY %d/100</span>
-          <span class="pill pill-high">%s</span>
+          <span class="pill %s">%s</span>
         </div>
         <h3>%s — %s</h3>
         <div style="font-size:13px;color:var(--muted);">Tactic: <strong>%s</strong> • Scenario: <code>%s</code></div>
@@ -222,6 +241,7 @@ func RenderHTML(score metrics.ScorecardReport, qa robustness.QAReport, eventsPer
 			fwClass,
 			html.EscapeString(gap.Framework),
 			gap.PriorityScore,
+			sevClass,
 			html.EscapeString(gap.Severity),
 			html.EscapeString(gap.TechniqueID),
 			html.EscapeString(gap.TechniqueName),
@@ -252,22 +272,29 @@ func RenderHTML(score metrics.ScorecardReport, qa robustness.QAReport, eventsPer
       </thead>
       <tbody>`)
 	for _, kc := range score.KillChainResults {
+		firstAlertCell := fmt.Sprintf("Event #%d / %d", kc.FirstAlertEvent, kc.TotalEvents)
+		depthBadge := fmt.Sprintf(`<span class="pill pill-ok">%d Independent Layers</span>`, kc.DefenseDepth)
+		firedCell := html.EscapeString(strings.Join(kc.FiredRuleIDs, ", "))
+		if !kc.Intercepted {
+			firstAlertCell = fmt.Sprintf("Unintercepted (0 / %d)", kc.TotalEvents)
+			depthBadge = `<span class="pill pill-gap">0 Layers (UNINTERCEPTED)</span>`
+			firedCell = "None"
+		}
 		b.WriteString(fmt.Sprintf(`
         <tr>
           <td><code>%s</code></td>
           <td><strong>%s</strong></td>
           <td><code>%s</code></td>
-          <td>Event #%d / %d</td>
-          <td><span class="pill pill-ok">%d Independent Layers</span></td>
+          <td>%s</td>
+          <td>%s</td>
           <td><code>%s</code></td>
         </tr>`,
 			html.EscapeString(kc.ChainID),
 			html.EscapeString(kc.Name),
 			html.EscapeString(strings.Join(kc.Techniques, " → ")),
-			kc.FirstAlertEvent,
-			kc.TotalEvents,
-			kc.DefenseDepth,
-			html.EscapeString(strings.Join(kc.FiredRuleIDs, ", ")),
+			firstAlertCell,
+			depthBadge,
+			firedCell,
 		))
 	}
 	b.WriteString(`</tbody></table></div></section>`)
@@ -423,15 +450,59 @@ func renderCoverageSVG(score metrics.ScorecardReport) string {
 
 	// Legend footer
 	ly := svgH - 12
-	s.WriteString(fmt.Sprintf(`<text x="18" y="%d" fill="#94a3b8" font-family="system-ui,sans-serif" font-size="11.5">Green = Validated by synthetic scenario (0%% FPR across 60 benign operational baselines)  |  Crimson = Actionable blind spot queued for detection engineering</text>`, ly))
+	s.WriteString(fmt.Sprintf(`<text x="18" y="%d" fill="#94a3b8" font-family="system-ui,sans-serif" font-size="11.5">Green = Validated by synthetic scenario (%.1f%% FPR across %d benign operational baselines)  |  Crimson = Actionable blind spot queued for detection engineering</text>`, ly, score.FPR*100.0, score.BenignScenarios))
 	s.WriteString(`</svg>`)
 	return s.String()
 }
 
-// WriteHTML renders and writes the HTML report to `outPath`.
+// WriteHTML renders and atomically writes the HTML report to `outPath`.
+// Writing via a unique temp file in the target directory + Rename prevents
+// partial/corrupted files on crash and avoids following pre-existing symlinks at outPath.
 func WriteHTML(outPath string, score metrics.ScorecardReport, qa robustness.QAReport, eventsPerSec float64) error {
+	if strings.TrimSpace(outPath) == "" {
+		return fmt.Errorf("report output path must not be empty")
+	}
 	content := RenderHTML(score, qa, eventsPerSec)
-	return os.WriteFile(outPath, []byte(content), 0o644)
+	dir := filepath.Dir(outPath)
+	tmp, err := os.CreateTemp(dir, ".purpletrace-report-*.tmp")
+	if err != nil {
+		return fmt.Errorf("create temp report file: %w", err)
+	}
+	tmpPath := tmp.Name()
+	cleanup := true
+	defer func() {
+		if cleanup {
+			_ = os.Remove(tmpPath)
+		}
+	}()
+
+	if _, err := tmp.WriteString(content); err != nil {
+		_ = tmp.Close()
+		return fmt.Errorf("write temp report file: %w", err)
+	}
+	if err := tmp.Chmod(0o644); err != nil {
+		_ = tmp.Close()
+		return fmt.Errorf("chmod temp report file: %w", err)
+	}
+	if err := tmp.Close(); err != nil {
+		return fmt.Errorf("close temp report file: %w", err)
+	}
+	if err := os.Rename(tmpPath, outPath); err != nil {
+		return fmt.Errorf("commit report file %s: %w", outPath, err)
+	}
+	cleanup = false
+	return nil
+}
+
+func severityPillClass(severity string) string {
+	switch strings.ToUpper(severity) {
+	case "CRITICAL":
+		return "pill-crit"
+	case "HIGH":
+		return "pill-high"
+	default:
+		return "pill-med"
+	}
 }
 
 func pct(k, n int) float64 {
@@ -442,8 +513,15 @@ func pct(k, n int) float64 {
 }
 
 func truncate(s string, maxLen int) string {
-	if len(s) <= maxLen {
+	if maxLen <= 0 {
+		return ""
+	}
+	runes := []rune(s)
+	if len(runes) <= maxLen {
 		return s
 	}
-	return s[:maxLen-1] + "…"
+	if maxLen == 1 {
+		return "…"
+	}
+	return string(runes[:maxLen-1]) + "…"
 }
